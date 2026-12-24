@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="WardFlow" />
+  <title>WardFlow — 病棟患者タスク＆検査管理</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="brand-group">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="2 12 6 12 9 5 13 19 16 12 22 12"></polyline>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <div class="brand-title-row">
+              <h1 class="brand-title">WardFlow</h1>
+              <span id="sync-indicator" class="sync-pill sync-local" title="データ保存状態">ローカル</span>
+            </div>
+            <div id="header-date" class="header-date">--年--月--日(-)</div>
+          </div>
+        </div>
+
+        <!-- Desktop 3-Tab Navigation -->
+        <nav class="desktop-tabs" aria-label="患者ステータス切替">
+          <button type="button" class="tab-btn active" data-action="switch-tab" data-tab="admitted">
+            <span class="tab-emoji" aria-hidden="true">🏥</span>
+            <span>入院中</span>
+            <span class="tab-count" id="dtab-count-admitted">0</span>
+          </button>
+          <button type="button" class="tab-btn" data-action="switch-tab" data-tab="pre_admission">
+            <span class="tab-emoji" aria-hidden="true">📥</span>
+            <span>入院予定</span>
+            <span class="tab-count" id="dtab-count-pre">0</span>
+          </button>
+          <button type="button" class="tab-btn" data-action="switch-tab" data-tab="post_discharge">
+            <span class="tab-emoji" aria-hidden="true">📤</span>
+            <span>退院・転科後</span>
+            <span class="tab-count" id="dtab-count-post">0</span>
+          </button>
+        </nav>
+
+        <div class="header-actions">
+          <button type="button" class="btn-add-patient" data-action="open-create" aria-label="新規患者登録" title="新規患者登録">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            <span class="hide-xs">患者登録</span>
+          </button>
+          <button type="button" class="btn-icon-header" data-action="open-settings" title="設定" aria-label="設定">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Sub Toolbar (Filters / Rx Day indicator / Archive toggle) -->
+    <div id="sub-toolbar" class="sub-toolbar"></div>
+
+    <!-- Main Patient List -->
+    <main id="main-content" class="main-content" aria-live="polite"></main>
+
+    <!-- Mobile Bottom Tab Bar -->
+    <nav class="mobile-tabs" aria-label="患者ステータス切替（モバイル）">
+      <button type="button" class="mtab-btn active" data-action="switch-tab" data-tab="admitted">
+        <span class="mtab-icon" aria-hidden="true">🏥</span>
+        <span class="mtab-label">入院中</span>
+        <span class="mtab-badge" id="mtab-count-admitted">0</span>
+      </button>
+      <button type="button" class="mtab-btn" data-action="switch-tab" data-tab="pre_admission">
+        <span class="mtab-icon" aria-hidden="true">📥</span>
+        <span class="mtab-label">入院予定</span>
+        <span class="mtab-badge" id="mtab-count-pre">0</span>
+      </button>
+      <button type="button" class="mtab-btn" data-action="switch-tab" data-tab="post_discharge">
+        <span class="mtab-icon" aria-hidden="true">📤</span>
+        <span class="mtab-label">退院・転科後</span>
+        <span class="mtab-badge" id="mtab-count-post">0</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Overlay Container (Detail Drawer / Edit Modal / Settings Modal / Confirm Dialog) -->
+  <div id="overlay-root"></div>
+
+  <!-- Toast Container -->
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+  <!-- Optional user-provided Firebase config (for zero-input deployment) -->
+  <script src="./firebase-config.js"></script>
+  <!-- Modular classic scripts (compatible with both https:// Firebase Hosting and direct file:// preview) -->
+  <script src="./js/constants.js"></script>
+  <script src="./js/dateUtils.js"></script>
+  <script src="./js/lifecycle.js"></script>
+  <script src="./js/store.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>

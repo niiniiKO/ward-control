@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Deny listing all workspaces at root
+    match /wardflows/{workspaceKey} {
+      allow read, write: if false;
+
+      // Require a sufficiently long secret workspace key (private URL ?key=...)
+      match /patients/{patientId} {
+        allow read, write: if workspaceKey.size() >= 16;
+      }
+
+      match /meta/{docId} {
+        allow read, write: if workspaceKey.size() >= 16;
+      }
+    }
+
+    // Deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
