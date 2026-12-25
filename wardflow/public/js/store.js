@@ -3,9 +3,11 @@
 
   const LS_PATIENTS_KEY = 'wardflow_patients_v1';
   const LS_SETTINGS_KEY = 'wardflow_settings_v1';
-  const LS_FB_CONFIG_KEY = 'wardflow_firebase_config_v1';
-  const LS_WORKSPACE_KEY = 'wardflow_workspace_key_v1';
   const LS_SEEDED_KEY = 'wardflow_seeded_v1';
+
+  // Fixed single shared path in Firebase Realtime Database (no ?key= query needed).
+  const PATIENTS_PATH = 'wardflow/patients';
+  const SETTINGS_PATH = 'wardflow/settings';
 
   const FIREBASE_SDK_BASE = 'https://www.gstatic.com/firebasejs/11.0.2/';
 
@@ -24,46 +26,6 @@
     } catch (_) {
       // Ignore storage quota errors
     }
-  }
-
-  function generateWorkspaceKey() {
-    const chars = 'abcdefghijkmnpqrstuvwxyz23456789';
-    let out = '';
-    const arr = new Uint8Array(20);
-    if (window.crypto && window.crypto.getRandomValues) {
-      window.crypto.getRandomValues(arr);
-      for (let i = 0; i < arr.length; i++) {
-        out += chars[arr[i] % chars.length];
-      }
-    } else {
-      for (let i = 0; i < 20; i++) {
-        out += chars[Math.floor(Math.random() * chars.length)];
-      }
-    }
-    return out;
-  }
-
-  function resolveWorkspaceKeyFromUrlOrStorage() {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const fromUrl = (params.get('key') || '').trim();
-      if (fromUrl.length >= 8) {
-        localStorage.setItem(LS_WORKSPACE_KEY, fromUrl);
-        return fromUrl;
-      }
-    } catch (_) {}
-
-    let saved = '';
-    try {
-      saved = (localStorage.getItem(LS_WORKSPACE_KEY) || '').trim();
-    } catch (_) {}
-    if (!saved) {
-      saved = generateWorkspaceKey();
-      try {
-        localStorage.setItem(LS_WORKSPACE_KEY, saved);
-      } catch (_) {}
-    }
-    return saved;
   }
 
   function normalizeSettings(raw) {
@@ -99,20 +61,13 @@
   let settings = normalizeSettings(null);
   let onChangeCb = null;
 
-  let fbConfig = null;
-  let workspaceKey = resolveWorkspaceKeyFromUrlOrStorage();
-  let fb = null; // { db, fsMod, unsubPatients, unsubSettings }
-  let pendingLocalPatientsBackup = null;
-  let pendingLocalSettingsBackup = null;
+  let fb = null; // { db, dbMod, patientsRef, settingsRef, unsubPatients, unsubSettings }
 
   function emit() {
     if (typeof onChangeCb === 'function') {
       onChangeCb({
         mode: mode,
         error: lastError,
-        workspaceKey: workspaceKey,
-        firebaseConfig: fbConfig || getConfiguredFirebase(),
-        hasGlobalConfig: Boolean(window.WARDFLOW_FIREBASE_CONFIG && window.WARDFLOW_FIREBASE_CONFIG.projectId),
         patients: patients,
         settings: settings
       });
@@ -157,24 +112,14 @@
   }
 
   function getConfiguredFirebase() {
-    // Priority: URL/global firebase-config.js > localStorage config
     if (window.WARDFLOW_FIREBASE_CONFIG && window.WARDFLOW_FIREBASE_CONFIG.projectId) {
       return window.WARDFLOW_FIREBASE_CONFIG;
-    }
-    const stored = safeReadJSON(LS_FB_CONFIG_KEY, null);
-    if (stored && stored.projectId && stored.apiKey) {
-      return stored;
     }
     return null;
   }
 
-  async function initFirebaseConnection(config, wsKey) {
+  async function initFirebaseConnection(config) {
     cleanupFirebaseListeners();
-    fbConfig = config;
-    workspaceKey = (wsKey || workspaceKey || generateWorkspaceKey()).trim();
-    try {
-      localStorage.setItem(LS_WORKSPACE_KEY, workspaceKey);
-    } catch (_) {}
 
     if (window.location.protocol === 'file:') {
       mode = 'error';
@@ -189,43 +134,34 @@
 
     try {
       const appMod = await import(FIREBASE_SDK_BASE + 'firebase-app.js');
-      const fsMod = await import(FIREBASE_SDK_BASE + 'firebase-firestore.js');
+      const dbMod = await import(FIREBASE_SDK_BASE + 'firebase-database.js');
 
       const appName = 'wardflow-' + config.projectId;
       const existing = appMod.getApps().find(function (a) { return a.name === appName; });
       const app = existing || appMod.initializeApp(config, appName);
 
-      let db;
-      try {
-        db = fsMod.initializeFirestore(app, {
-          localCache: fsMod.persistentLocalCache({
-            tabManager: fsMod.persistentMultipleTabManager()
-          })
-        });
-      } catch (_) {
-        // Already initialized in this session
-        db = fsMod.getFirestore(app);
-      }
+      const db = config.databaseURL
+        ? dbMod.getDatabase(app, config.databaseURL)
+        : dbMod.getDatabase(app);
 
-      const patientsCol = fsMod.collection(db, 'wardflows', workspaceKey, 'patients');
-      const settingsDoc = fsMod.doc(db, 'wardflows', workspaceKey, 'meta', 'settings');
+      const patientsRef = dbMod.ref(db, PATIENTS_PATH);
+      const settingsRef = dbMod.ref(db, SETTINGS_PATH);
 
-      const unsubPatients = fsMod.onSnapshot(
-        patientsCol,
+      const unsubPatients = dbMod.onValue(
+        patientsRef,
         function (snap) {
+          const val = snap.val();
           const next = [];
-          snap.forEach(function (d) {
-            const data = d.data();
-            if (data) next.push(Object.assign({}, data, { id: d.id }));
-          });
-          // Preserve pre-connection local data if the brand-new Firestore workspace is empty
-          if (next.length === 0 && pendingLocalPatientsBackup && pendingLocalPatientsBackup.length > 0) {
-            patients = [];
-          } else {
-            pendingLocalPatientsBackup = null;
-            patients = next;
-            saveLocalPatients();
+          if (val && typeof val === 'object') {
+            Object.keys(val).forEach(function (id) {
+              const data = val[id];
+              if (data && typeof data === 'object') {
+                next.push(Object.assign({}, data, { id: id }));
+              }
+            });
           }
+          patients = next;
+          saveLocalPatients();
           if (mode !== 'firebase') {
             mode = 'firebase';
             lastError = '';
@@ -234,16 +170,16 @@
         },
         function (err) {
           mode = 'error';
-          lastError = err && err.message ? err.message : 'Firestore同期エラー';
+          lastError = err && err.message ? err.message : 'Realtime Database同期エラー';
           emit();
         }
       );
 
-      const unsubSettings = fsMod.onSnapshot(
-        settingsDoc,
+      const unsubSettings = dbMod.onValue(
+        settingsRef,
         function (snap) {
           if (snap.exists()) {
-            settings = normalizeSettings(snap.data());
+            settings = normalizeSettings(snap.val());
             saveLocalSettings();
             emit();
           }
@@ -255,14 +191,14 @@
 
       fb = {
         db: db,
-        fsMod: fsMod,
-        patientsCol: patientsCol,
-        settingsDoc: settingsDoc,
+        dbMod: dbMod,
+        patientsRef: patientsRef,
+        settingsRef: settingsRef,
         unsubPatients: unsubPatients,
         unsubSettings: unsubSettings
       };
 
-      // Keep mode as 'connecting' until onSnapshot actually responds (success or error)
+      // Keep mode as 'connecting' until onValue actually responds (success or error)
       emit();
       return true;
     } catch (err) {
@@ -276,14 +212,13 @@
   WF.store = {
     async init(onChange) {
       onChangeCb = onChange;
-      loadLocalData(true);
+      const cfg = getConfiguredFirebase();
+      // Only seed sample data when running purely offline without Firebase config
+      loadLocalData(!cfg);
       emit();
 
-      const cfg = getConfiguredFirebase();
       if (cfg) {
-        pendingLocalPatientsBackup = JSON.parse(JSON.stringify(patients || []));
-        pendingLocalSettingsBackup = JSON.parse(JSON.stringify(settings || WF.DEFAULT_SETTINGS));
-        await initFirebaseConnection(cfg, workspaceKey);
+        await initFirebaseConnection(cfg);
       }
     },
 
@@ -291,9 +226,6 @@
       return {
         mode: mode,
         error: lastError,
-        workspaceKey: workspaceKey,
-        firebaseConfig: fbConfig || getConfiguredFirebase(),
-        hasGlobalConfig: Boolean(window.WARDFLOW_FIREBASE_CONFIG && window.WARDFLOW_FIREBASE_CONFIG.projectId),
         patients: patients,
         settings: settings
       };
@@ -311,8 +243,7 @@
       emit();
 
       if (mode === 'firebase' && fb) {
-        const ref = fb.fsMod.doc(fb.patientsCol, clean.id);
-        await fb.fsMod.setDoc(ref, clean);
+        await fb.dbMod.set(fb.dbMod.ref(fb.db, PATIENTS_PATH + '/' + clean.id), clean);
       }
     },
 
@@ -322,8 +253,7 @@
       emit();
 
       if (mode === 'firebase' && fb) {
-        const ref = fb.fsMod.doc(fb.patientsCol, id);
-        await fb.fsMod.deleteDoc(ref);
+        await fb.dbMod.remove(fb.dbMod.ref(fb.db, PATIENTS_PATH + '/' + id));
       }
     },
 
@@ -333,7 +263,7 @@
       emit();
 
       if (mode === 'firebase' && fb) {
-        await fb.fsMod.setDoc(fb.settingsDoc, stripUndefined(settings));
+        await fb.dbMod.set(fb.settingsRef, stripUndefined(settings));
       }
     },
 
@@ -350,75 +280,23 @@
       emit();
 
       if (mode === 'firebase' && fb) {
-        const batch = fb.fsMod.writeBatch(fb.db);
+        const updates = {};
         const nextIdSet = new Set(patients.map(function (p) { return p.id; }));
         prevIds.forEach(function (pid) {
           if (!nextIdSet.has(pid)) {
-            batch.delete(fb.fsMod.doc(fb.patientsCol, pid));
+            updates[PATIENTS_PATH + '/' + pid] = null;
           }
         });
         patients.forEach(function (p) {
-          batch.set(fb.fsMod.doc(fb.patientsCol, p.id), p);
+          updates[PATIENTS_PATH + '/' + p.id] = p;
         });
         if (nextSettings) {
-          batch.set(fb.settingsDoc, stripUndefined(settings));
+          updates[SETTINGS_PATH] = stripUndefined(settings);
         }
-        await batch.commit();
-      }
-    },
-
-    async uploadLocalToFirebase() {
-      if (mode !== 'firebase' || !fb) return false;
-      const localPatients = (pendingLocalPatientsBackup && pendingLocalPatientsBackup.length > 0)
-        ? pendingLocalPatientsBackup
-        : safeReadJSON(LS_PATIENTS_KEY, []);
-      const localSettings = pendingLocalSettingsBackup || normalizeSettings(safeReadJSON(LS_SETTINGS_KEY, settings));
-      const batch = fb.fsMod.writeBatch(fb.db);
-      (localPatients || []).forEach(function (p) {
-        if (p && p.id) {
-          batch.set(fb.fsMod.doc(fb.patientsCol, p.id), stripUndefined(p));
+        if (Object.keys(updates).length > 0) {
+          await fb.dbMod.update(fb.dbMod.ref(fb.db), updates);
         }
-      });
-      batch.set(fb.settingsDoc, stripUndefined(localSettings));
-      await batch.commit();
-      pendingLocalPatientsBackup = null;
-      pendingLocalSettingsBackup = null;
-      return true;
-    },
-
-    async connectFirebase(config, wsKey) {
-      pendingLocalPatientsBackup = JSON.parse(JSON.stringify(patients || []));
-      pendingLocalSettingsBackup = JSON.parse(JSON.stringify(settings || WF.DEFAULT_SETTINGS));
-      safeWriteJSON(LS_FB_CONFIG_KEY, config);
-      return initFirebaseConnection(config, wsKey);
-    },
-
-    disconnectFirebase() {
-      cleanupFirebaseListeners();
-      try { localStorage.removeItem(LS_FB_CONFIG_KEY); } catch (_) {}
-      fbConfig = null;
-      mode = 'local';
-      lastError = '';
-      emit();
-    },
-
-    setWorkspaceKey(wsKey) {
-      const clean = (wsKey || '').trim() || generateWorkspaceKey();
-      workspaceKey = clean;
-      try { localStorage.setItem(LS_WORKSPACE_KEY, clean); } catch (_) {}
-      if (getConfiguredFirebase()) {
-        initFirebaseConnection(getConfiguredFirebase(), clean);
-      } else {
-        emit();
       }
-    },
-
-    getPrivateShareUrl() {
-      const url = new URL(window.location.href);
-      url.searchParams.set('key', workspaceKey);
-      return url.toString();
-    },
-
-    generateWorkspaceKey: generateWorkspaceKey
+    }
   };
 })((window.WardFlow = window.WardFlow || {}));

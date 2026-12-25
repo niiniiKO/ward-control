@@ -19,7 +19,7 @@
   - 結果待ちタイプ（血培・尿培養など）：完了まで保持し、一覧には件数バッジのみ表示、詳細画面で提出日と経過日数を確認
 - **PWA対応 & Firebaseリアルタイム同期**
   - スマホ・PCのホーム画面に追加可能
-  - 設定画面（⚙️）または `public/firebase-config.js` でFirebaseに接続すると複数端末間でリアルタイム同期
+  - `public/firebase-config.js` でFirebaseに接続すると、同じURLを開くだけで全端末が単一の共有パス（`wardflow/patients` / `wardflow/settings`）にリアルタイム同期
 
 ---
 
@@ -30,7 +30,7 @@ wardflow/
 ├── public/
 │   ├── index.html
 │   ├── styles.css
-│   ├── firebase-config.js   # Firebase設定（事前埋め込み用・任意）
+│   ├── firebase-config.js   # Firebase設定（事前埋め込み）
 │   ├── manifest.json        # PWAマニフェスト
 │   ├── sw.js                # Service Worker（オフライン対応）
 │   ├── icons/               # PWAアイコン (SVG / 192 / 512)
@@ -38,12 +38,10 @@ wardflow/
 │       ├── constants.js     # 既定値・テンプレート・サンプルデータ
 │       ├── dateUtils.js     # 日付・曜日・相対日数ユーティリティ
 │       ├── lifecycle.js     # 自動遷移・フィルター・ルーチン判定
-│       ├── store.js         # Firebase Firestore + LocalStorage 二重対応ストア
+│       ├── store.js         # Firebase Realtime Database + LocalStorage 二重対応ストア
 │       └── app.js           # UI描画・イベント制御
-├── firebase.json            # Firebase Hosting / Firestore 設定
-├── firestore.rules          # Firestore セキュリティルール
-├── firestore.indexes.json
-├── .firebaserc.example
+├── firebase.json            # Firebase Hosting / Realtime Database 設定
+├── database.rules.json      # Realtime Database セキュリティルール
 └── start-local.ps1          # Node不要のローカル起動スクリプト（Windows用）
 ```
 
@@ -65,19 +63,18 @@ powershell -ExecutionPolicy Bypass -File .\start-local.ps1
 ## Firebase へのデプロイ手順
 
 1. [Firebase Console](https://console.firebase.google.com/) でプロジェクトを作成し、以下を有効化します。
-   - **Firestore Database**（本番モードで作成）
+   - **Realtime Database**（作成してデータベースURLを取得）
    - **Webアプリ**を追加して `firebaseConfig` を取得
-2. `.firebaserc.example` を `.firebaserc` にコピーし、`your-firebase-project-id` を実際のプロジェクトIDに変更します。
-3. `public/firebase-config.js` に取得した `firebaseConfig` を設定します（アプリ内の ⚙️ 設定画面から入力することも可能です）。
-4. Node.js がある環境で Firebase CLI を使ってデプロイします：
+2. `public/firebase-config.js` に取得した `firebaseConfig` を設定します。
+   - 米国以外のリージョン（例: `asia-southeast1`）で Realtime Database を作成した場合は、`databaseURL` を必ず含めてください。
+3. Node.js がある環境で Firebase CLI を使ってデプロイします：
    ```bash
    npm install -g firebase-tools
    firebase login
-   firebase deploy --only hosting,firestore:rules
+   firebase deploy --only hosting,database
    ```
-5. 初回起動後、⚙️ 設定画面の「**共有URLをコピー**」で `?key=...` 付きの非公開URLをスマホ・PCそれぞれで開き、ブックマークまたはホーム画面に追加してください。
-   - 既存ローカルデータをクラウドに移す場合は、⚙️ 設定画面の「**ローカルデータをアップロード**」を押してください。
+4. デプロイされた同じURL（例: `https://ward-control.web.app`）をPC・スマホそれぞれで開くだけで、`?key=` なしでリアルタイム同期されます。
 
 > **セキュリティ・運用上の注意**
-> - 本アプリは要件に従い「ログイン不要・非公開URL共有」で設計されています（検索エンジン除外ヘッダー `noindex, nofollow`、Firestoreのルート一覧取得禁止、16文字以上のワークスペースキー必須ルールを設定済み）。
+> - 本アプリは要件に従い「ログイン不要・単一共有データベース」で設計されています（検索エンジン除外ヘッダー `noindex, nofollow`、`wardflow/patients` と `wardflow/settings` のみ読み書き許可するルールを設定済み）。
 > - URLが第三者に漏れた場合の閲覧・改ざんリスクを抑えるため、**認証なしのクラウドデータベースには実名・診察券番号などの個人を特定できる情報（PII）を保存せず、病室番号やイニシャル・匿名ID等の運用を推奨します。**

@@ -1,5 +1,5 @@
 /* WardFlow Service Worker - Offline-first App Shell */
-const CACHE_NAME = 'wardflow-v1.0.3';
+const CACHE_NAME = 'wardflow-v1.0.5';
 const APP_SHELL = [
   './',
   './index.html',
@@ -36,8 +36,10 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  // Never intercept Firestore/Firebase API traffic
+  // Never intercept Firebase Realtime Database / API traffic
   if (
+    url.hostname.includes('firebaseio.com') ||
+    url.hostname.includes('firebasedatabase.app') ||
     url.hostname.includes('firestore.googleapis.com') ||
     url.hostname.includes('firebase.googleapis.com') ||
     url.hostname.includes('identitytoolkit.googleapis.com') ||

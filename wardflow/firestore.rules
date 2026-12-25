@@ -1,17 +1,16 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Deny listing all workspaces at root
-    match /wardflows/{workspaceKey} {
+    // Single shared workspace accessed by all devices on the same URL
+    match /wardflows/wardflow-shared-default {
       allow read, write: if false;
 
-      // Require a sufficiently long secret workspace key (private URL ?key=...)
       match /patients/{patientId} {
-        allow read, write: if workspaceKey.size() >= 16;
+        allow read, write: if true;
       }
 
       match /meta/{docId} {
-        allow read, write: if workspaceKey.size() >= 16;
+        allow read, write: if true;
       }
     }
 

@@ -28,9 +28,6 @@
   let storeState = {
     mode: 'local',
     error: '',
-    workspaceKey: '',
-    firebaseConfig: null,
-    hasGlobalConfig: false,
     patients: [],
     settings: WF.DEFAULT_SETTINGS
   };
@@ -93,7 +90,7 @@
       if (storeState.mode === 'firebase') {
         syncEl.className = 'sync-pill sync-firebase';
         syncEl.textContent = '同期中';
-        syncEl.title = 'Firebase Firestoreにリアルタイム同期中';
+        syncEl.title = 'Firebase Realtime Databaseにリアルタイム同期中';
       } else if (storeState.mode === 'connecting') {
         syncEl.className = 'sync-pill sync-connecting';
         syncEl.textContent = '接続中';
@@ -105,7 +102,7 @@
       } else {
         syncEl.className = 'sync-pill sync-local';
         syncEl.textContent = 'ローカル';
-        syncEl.title = 'この端末に保存中（設定からFirebase連携可能）';
+        syncEl.title = 'この端末に保存中';
       }
     }
 
@@ -852,28 +849,13 @@
       return '<span class="tpl-chip">' + esc(label) + '<button type="button" data-action="tpl-del" data-kind="dischargeTemplates" data-idx="' + idx + '" title="削除">×</button></span>';
     }).join('');
 
-    // Firebase status box
-    let fbStatusHtml = '';
-    if (storeState.mode === 'firebase') {
-      fbStatusHtml = '<div class="status-box ok">✓ Firebase Firestoreに接続済みです（複数端末リアルタイム同期中）</div>';
-    } else if (storeState.mode === 'connecting') {
-      fbStatusHtml = '<div class="status-box warn">接続中です...</div>';
-    } else if (storeState.mode === 'error') {
-      fbStatusHtml = '<div class="status-box err">同期エラー: ' + esc(storeState.error) + '</div>';
-    } else {
-      fbStatusHtml = '<div class="status-box">現在はローカル保存モードです（この端末内のみ）。PC・スマホで同期するにはFirebase設定を入力してください。</div>';
-    }
-
-    const fbCfgJson = storeState.firebaseConfig ? JSON.stringify(storeState.firebaseConfig, null, 2) : '';
-    const shareUrl = storeState.workspaceKey ? WF.store.getPrivateShareUrl() : '';
-
     return (
       '<div class="backdrop center" data-action="backdrop-close">' +
         '<div class="modal" role="dialog" aria-modal="true" aria-label="設定">' +
           '<div class="panel-header">' +
             '<div class="panel-title-wrap">' +
               '<h2 class="panel-title">⚙️ 設定</h2>' +
-              '<div class="panel-sub">定期処方デー・テンプレートタスク・Firebaseクラウド同期</div>' +
+              '<div class="panel-sub">定期処方デー・テンプレートタスク・データ管理</div>' +
             '</div>' +
             '<button type="button" class="btn-ghost-close" data-action="close-overlay" aria-label="閉じる">×</button>' +
           '</div>' +
@@ -918,34 +900,6 @@
                 '<button type="button" class="btn btn-primary btn-sm" data-action="tpl-add" data-kind="dischargeTemplates">追加</button>' +
               '</div>' +
               '<p class="muted-hint">※ テンプレート変更は新規登録患者に自動適用されます。</p>' +
-            '</section>' +
-
-            // Firebase Sync Config
-            '<section class="section-card">' +
-              '<h3 class="section-title">☁ Firebase 同期設定（PC・スマホ共有）</h3>' +
-              fbStatusHtml +
-              '<div class="field">' +
-                '<label class="field-label" for="fb-ws-key">専用ワークスペースキー（非公開URL用・16文字以上推奨）</label>' +
-                '<div class="inline-add-row">' +
-                  '<input id="fb-ws-key" type="text" class="input input-sm" value="' + esc(storeState.workspaceKey) + '" />' +
-                  '<button type="button" class="btn btn-sm" data-action="fb-copy-url">共有URLをコピー</button>' +
-                '</div>' +
-                (shareUrl ? '<div class="muted-hint" style="word-break:break-all;">共有URL: ' + esc(shareUrl) + '</div>' : '') +
-              '</div>' +
-              (storeState.hasGlobalConfig
-                ? '<p class="muted-hint">firebase-config.js から接続設定を読み込んでいます（project: ' + esc(storeState.firebaseConfig && storeState.firebaseConfig.projectId || '') + '）。</p>' +
-                  (storeState.mode === 'firebase'
-                    ? '<div class="btn-group-wrap"><button type="button" class="btn btn-sm" data-action="fb-upload-local">ローカルデータをアップロード</button></div>'
-                    : '')
-                : '<div class="field">' +
-                    '<label class="field-label" for="fb-config-json">Firebase config (JSON)</label>' +
-                    '<textarea id="fb-config-json" class="textarea textarea-code" placeholder=\'{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}\'>' + esc(fbCfgJson) + '</textarea>' +
-                  '</div>' +
-                  '<div class="btn-group-wrap">' +
-                    '<button type="button" class="btn btn-primary btn-sm" data-action="fb-connect">接続して保存</button>' +
-                    (storeState.mode === 'firebase' ? '<button type="button" class="btn btn-sm" data-action="fb-upload-local">ローカルデータをアップロード</button>' : '') +
-                    (storeState.firebaseConfig ? '<button type="button" class="btn btn-danger-outline btn-sm" data-action="fb-disconnect">接続解除</button>' : '') +
-                  '</div>') +
             '</section>' +
 
             // Data Management
@@ -1416,63 +1370,6 @@
         });
         break;
 
-      case 'fb-copy-url': {
-        const wsEl = document.getElementById('fb-ws-key');
-        const wsVal = wsEl ? wsEl.value.trim() : storeState.workspaceKey;
-        if (wsVal) WF.store.setWorkspaceKey(wsVal);
-        const url = WF.store.getPrivateShareUrl();
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(url).then(function () {
-            showToast('共有URLをコピーしました', 'success');
-          }).catch(function () {
-            showToast('コピーに失敗しました。URL欄から手動コピーしてください', 'error');
-          });
-        } else {
-          showToast('共有URL欄から手動コピーしてください');
-        }
-        break;
-      }
-
-      case 'fb-connect': {
-        const jsonEl = document.getElementById('fb-config-json');
-        const wsEl = document.getElementById('fb-ws-key');
-        const raw = jsonEl ? jsonEl.value.trim() : '';
-        const wsVal = wsEl ? wsEl.value.trim() : '';
-        if (!raw) {
-          showToast('Firebase config JSONを入力してください', 'error');
-          return;
-        }
-        let parsed;
-        try {
-          parsed = JSON.parse(raw);
-        } catch (_) {
-          showToast('JSONの形式が正しくありません', 'error');
-          return;
-        }
-        if (!parsed.projectId || !parsed.apiKey) {
-          showToast('apiKey と projectId が必要です', 'error');
-          return;
-        }
-        WF.store.connectFirebase(parsed, wsVal).then(function (ok) {
-          if (ok) showToast('Firebaseに接続しました', 'success');
-          else showToast('Firebase接続に失敗しました', 'error');
-        });
-        break;
-      }
-
-      case 'fb-upload-local':
-        WF.store.uploadLocalToFirebase().then(function () {
-          showToast('ローカルデータをFirebaseへアップロードしました', 'success');
-        }).catch(function () {
-          showToast('アップロードに失敗しました', 'error');
-        });
-        break;
-
-      case 'fb-disconnect':
-        WF.store.disconnectFirebase();
-        showToast('ローカルモードに切り替えました');
-        break;
-
       case 'export-json': {
         const payload = {
           app: 'WardFlow',
@@ -1650,13 +1547,11 @@
 
   // ==================== Boot ====================
   WF.store.init(function (nextState) {
-    const modeChanged = storeState.mode !== nextState.mode || storeState.error !== nextState.error;
     storeState = nextState;
     renderHeader();
     renderMain();
-    // Re-render detail drawer live; refresh settings only when connection status changes
-    // so text inputs aren't clobbered while typing.
-    if (ui.overlay && (ui.overlay.type === 'detail' || (ui.overlay.type === 'settings' && modeChanged))) {
+    // Re-render detail drawer live on incoming remote updates
+    if (ui.overlay && ui.overlay.type === 'detail') {
       renderOverlay();
     }
   });

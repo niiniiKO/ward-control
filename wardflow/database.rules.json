@@ -1,0 +1,14 @@
+{
+  "rules": {
+    "wardflow": {
+      "patients": {
+        ".read": true,
+        ".write": true
+      },
+      "settings": {
+        ".read": true,
+        ".write": true
+      }
+    }
+  }
+}

@@ -1,5 +1,5 @@
 // Firebase Web App config for WardFlow (project: ward-control)
-// Note: Firebase Analytics is intentionally omitted to avoid sending private URL query params (?key=...).
+// Note: Firebase Analytics is intentionally omitted.
 window.WARDFLOW_FIREBASE_CONFIG = {
   apiKey: "AIzaSyB8hEtFMXsy-gcMlAROdMcDJ4rOTYSAjwo",
   authDomain: "ward-control.firebaseapp.com",
