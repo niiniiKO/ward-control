@@ -3,6 +3,7 @@
 window.WARDFLOW_FIREBASE_CONFIG = {
   apiKey: "AIzaSyB8hEtFMXsy-gcMlAROdMcDJ4rOTYSAjwo",
   authDomain: "ward-control.firebaseapp.com",
+  databaseURL: "https://ward-control-default-rtdb.asia-southeast1.firebasedatabase.app",
   projectId: "ward-control",
   storageBucket: "ward-control.firebasestorage.app",
   messagingSenderId: "827644771107",
